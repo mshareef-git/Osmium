@@ -5,7 +5,7 @@ import { BlurTargetView } from 'expo-blur';
 import { useRouter } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import { useRef } from 'react';
-import { Image, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { Image, Platform, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { HomeActivity } from '@/components/home/home-activity';
 import { HomeBackground } from '@/components/home/home-background';
@@ -19,8 +19,7 @@ export default function HomeScreen() {
   const insets = useSafeAreaInsets();
   const target = useRef<View | null>(null);
   const { t, language } = useLanguage();
-  const kn = language === 'kn';
-  const activityFont = kn ? Fonts.sans : 'InterBold';
+  const activityFont = language === 'en' ? 'InterBold' : Fonts.sans;
   return (
     <GlassTarget.Provider value={target}>
     <View style={[styles.root, { backgroundColor: theme.background }]}>
@@ -36,10 +35,7 @@ export default function HomeScreen() {
             fontSize: wide ? 104 : 64, lineHeight: wide ? 112 : 74,
             letterSpacing: wide ? 0.4 : 0.2 }]}>{t('appName')}</Text>
         <View style={[styles.sectionHeading, wide && { marginTop: 22 }]}>
-          <Text style={[styles.sectionLabel, { fontFamily: activityFont, color: theme.text }]}>{kn ? 'ಚಟುವಟಿಕೆಗಳು' : 'Activities'}</Text>
-          <Pressable accessibilityRole="button" onPress={() => router.push('/activities')} style={styles.allActivities}>
-            <Text style={[styles.footerLink, { color: theme.text }]}>{kn ? 'ಎಲ್ಲವನ್ನೂ ನೋಡಿ' : 'View all'}</Text>
-          </Pressable>
+          <Text style={[styles.sectionLabel, { fontFamily: activityFont, color: theme.text }]}>{t('activities')}</Text>
         </View>
         <View style={[styles.panel, wide && { flexDirection: 'row' }]}>
           <HomeActivity title={t('exercise')} wide={wide} onPress={() => router.push('/exercise')}
@@ -61,7 +57,5 @@ const styles = StyleSheet.create({
   brandLogo: { width: 72, height: 72, alignSelf: 'center', marginTop: 2 },
   sectionHeading: { marginTop: 18, marginBottom: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 16 },
   sectionLabel: { color: '#38312B', fontFamily: 'InterBody', fontSize: 20, lineHeight: 28 },
-  allActivities: { minHeight: 48, justifyContent: 'center', paddingHorizontal: 4 },
-  footerLink: { fontFamily: Fonts.sans, color: '#4D443B', fontSize: 16, lineHeight: 24, fontWeight: '600' },
   panel: { gap: 20 },
 });

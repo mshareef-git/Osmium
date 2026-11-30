@@ -3,7 +3,6 @@ import { useRouter } from 'expo-router';
 import { ActivityCard } from '@/components/cards/activity-card';
 import { Screen } from '@/components/layout/screen';
 import { SectionHeader } from '@/components/ui/section-header';
-
 import { useLanguage } from '@/hooks/use-language';
 import { useThemePreference } from '@/hooks/use-theme-preference';
 
@@ -12,6 +11,7 @@ const appearanceLabels = { system: 'Follows your phone', light: 'Light', dark: '
 export default function SettingsScreen() {
   const router = useRouter();
   const { language } = useLanguage();
+  const languageName = { en: 'English', kn: 'ಕನ್ನಡ', hi: 'हिन्दी', ta: 'தமிழ்' }[language];
   const { preference } = useThemePreference();
 
   const sections = [
@@ -24,7 +24,7 @@ export default function SettingsScreen() {
     {
       title: 'Language',
       description: 'The language OSMIUM shows you',
-      detail: language === 'kn' ? 'ಕನ್ನಡ (Kannada)' : 'English',
+      detail: languageName,
       href: '/settings/language',
     },
     {
