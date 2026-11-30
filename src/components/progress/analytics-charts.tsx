@@ -50,9 +50,11 @@ export function Trend({ data }: { data: DashboardData }) {
         <Path d={path} fill="none" stroke={t.accentStrong} strokeWidth={3} strokeLinejoin="round" />
         {values.map((v,i) => v === null ? null : <Circle key={i} cx={x(i)} cy={y(v)} r={i === selected ? 6 : 3} fill={t.accentStrong} />)}
       </Svg>
-      <View style={{ position:'absolute', inset:0, left:34, flexDirection:'row' }}>{values.map((v,i) =>
+      <View style={{ position:'absolute', inset:0 }}>{values.map((v,i) =>
         <Pressable key={i} accessibilityRole="button" accessibilityLabel={dateLabel(data.buckets[i].start)+', '+(v === null ? 'no measurement' : valueLabel(v))}
-          onPress={() => setIndex(i)} style={{ flex:1 }} />)}</View>
+          onPress={() => setIndex(i)} style={{ position:'absolute', top:0, bottom:0,
+            left:i === 0 ? 34 : (x(i-1) + x(i)) / 2,
+            right:i === values.length-1 ? 0 : width - (x(i) + x(i+1)) / 2 }} />)}</View>
     </View>
     <View style={{ flexDirection:'row', justifyContent:'space-between' }}><Note>{dateLabel(data.start)}</Note><Note>{dateLabel(data.today)}</Note></View>
   </Panel>;
