@@ -1,6 +1,6 @@
-# OSMIUM (NOVNN)
+# OSMIUM
 
-**OSMIUM** is an accessible daily wellness and movement app designed primarily for **elderly users**. Built with React Native and Expo, it features a warm, high-contrast interface with clear visual feedback, progress tracking, and family connectivity.
+**Osmium** is an accessible daily wellness and movement app designed primarily for **elderly users**. Built with React Native and Expo, it features a warm, high-contrast interface with clear visual feedback, progress tracking, and family connectivity.
 
 ![OSMIUM Home Screen](assets/images/screenshots/home.png)
 
@@ -23,10 +23,17 @@ Short, elder-friendly guided breathing and sound-awareness sessions (*2-Minute G
 
 ## Getting Started
 
+Install the locked dependencies first:
+
+```bash
+npm ci
+```
+
 ### Run on Web
 ```bash
-npx expo start --web
+npm run web
 ```
+Open the URL printed by Expo. Camera tracking requires `localhost` or `HTTPS`, and browser/WebView tracking needs network access on first use to load MediaPipe.
 
 ### Run on Mobile (Expo Go)
 ```bash
@@ -34,7 +41,12 @@ npx expo start --go --tunnel
 ```
 
 ### Run on Android (Local Build)
-Requires Java 17 and Android SDK configured with a connected device:
+For Android camera tracking with the bundled model, connect an Android device with the Android SDK and JDK (Java 17) installed:
 ```bash
-npx expo run:android
+npm run android
+```
+
+### Verify Checkout
+```bash
+npm run lint && npx tsc --noEmit && npm test
 ```

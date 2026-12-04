@@ -1,4 +1,7 @@
+import { findAsana } from '../yoga/asanas';
+import { isYogaResult, type YogaResult } from '../yoga/session';
 import type { SessionMetrics } from './types';
+import { parseMovementScores, type MovementScores } from './movement-score';
 
 /**
  * ============================================================================
@@ -16,7 +19,7 @@ import type { SessionMetrics } from './types';
  * module-level array, so it reset on every app launch, and it persisted an
  * invented 0-100 `score` pulled from a mock analysis module rather than any
  * real measurement. This module stores the real `SessionMetrics` and survives a
- * restart. It invents nothing and scores nothing.
+ * restart. Optional versioned movement scores now store measurements from completed reps.
  *
  * WHY THE STORAGE IS INJECTED
  * `KeyValueStore` is the only thing this file needs from a device, so the whole
@@ -27,7 +30,7 @@ import type { SessionMetrics } from './types';
  *
  * WHAT IS DELIBERATELY NOT STORED
  * No camera frames, landmarks, angles-per-frame, readiness phases or detector
- * state. Only the finished summary. The full pose stream is not persisted
+ * state. Only the finished summary and per-rep numeric movement scores. The full pose stream is not persisted
  * anywhere in the app, and adding it would be a privacy and storage problem for
  * no benefit to a history list.
  *
@@ -86,6 +89,7 @@ export function isSessionKind(value: unknown): value is SessionKind {
  * not measure them and the store must not imply otherwise.
  */
 export type SessionRecord = SessionMetrics & {
+  movementScores?: MovementScores;
   id: string;
   exerciseId: string;
   exerciseName: string;
@@ -95,6 +99,7 @@ export type SessionRecord = SessionMetrics & {
   activityKind?: SessionKind;
   /** Guided steps finished. Absent means a camera session, which has none. */
   stepsCompleted?: number;
+  yoga?: YogaResult;
 };
 
 export type SessionHistoryLoadIssue = {
@@ -125,6 +130,7 @@ export type KeyValueStore = {
  * session produces exactly the record shape it always did.
  */
 export type NewSessionRecord = {
+  movementScores?: MovementScores;
   id: string;
   exerciseId: string;
   exerciseName: string;
@@ -132,6 +138,7 @@ export type NewSessionRecord = {
   metrics: SessionMetrics;
   activityKind?: SessionKind;
   stepsCompleted?: number;
+  yoga?: YogaResult;
 };
 
 /** Milliseconds in a day, used only for the "Today"/"Yesterday" labels. */
@@ -165,12 +172,14 @@ export function createSessionRecord(input: NewSessionRecord): SessionRecord {
     rangeMinDeg: metrics.rangeMinDeg,
     rangeMaxDeg: metrics.rangeMaxDeg,
     consistencyPct: metrics.consistencyPct,
+    ...(input.movementScores ? { movementScores: { version: 1 as const, reps: [...input.movementScores.reps] } } : {}),
     // Spread rather than assigned conditionally: a key present with the value
     // `undefined` would still be written to disk by JSON.stringify as absent, but
     // it would also make `'activityKind' in record` true, so the read side could
     // no longer tell "written before this field existed" from "explicitly an
     // exercise". Omitting the key outright is the only unambiguous form.
     ...(input.activityKind !== undefined ? { activityKind: input.activityKind } : {}),
+    ...(input.yoga ? { yoga: input.yoga } : {}),
     ...(input.stepsCompleted !== undefined ? { stepsCompleted: input.stepsCompleted } : {}),
   };
 }
@@ -275,7 +284,13 @@ export function parseSessionRecord(value: unknown): SessionRecord | null {
     stepsCompleted = parsedSteps;
   }
 
+  const yoga = raw.yoga;
+  const movementScores = raw.movementScores === undefined ? undefined : parseMovementScores(raw.movementScores, reps);
+  if (movementScores === null || (movementScores && activityKind !== undefined && activityKind !== 'exercise')) return null;
+  if (yoga !== undefined && (activityKind !== 'yoga' || !isYogaResult(yoga, findAsana(exerciseId)))) return null;
   return {
+    ...(yoga !== undefined ? { yoga } : {}),
+    ...(movementScores ? { movementScores } : {}),
     id,
     exerciseId,
     exerciseName,
@@ -416,7 +431,10 @@ export type SessionStore = {
  * show the read issue rather than presenting that fallback as a genuine empty
  * history.
  */
-export function createSessionStore(store: KeyValueStore): SessionStore {
+export function createSessionStore(store: KeyValueStore, options?: {
+  shared?: boolean;
+  withWriteLock?: <T>(task: () => Promise<T>) => Promise<T>;
+}): SessionStore {
   let cache: SessionRecord[] | null = null;
   let cacheIssue: SessionHistoryLoadIssue | null = null;
   let historyUnreadable = false;
@@ -474,7 +492,7 @@ export function createSessionStore(store: KeyValueStore): SessionStore {
    * caller still receives the rejection from the promise returned here.
    */
   function enqueue<T>(task: () => Promise<T>): Promise<T> {
-    const result = tail.then(task);
+    const result = tail.then(() => options?.withWriteLock ? options.withWriteLock(task) : task());
     tail = result.then(
       () => undefined,
       () => undefined,
@@ -491,7 +509,7 @@ export function createSessionStore(store: KeyValueStore): SessionStore {
   }
 
   async function readResult(): Promise<SessionHistoryLoadResult> {
-    if (cache !== null) return fromCache();
+    if (!options?.shared && cache !== null && cacheIssue === null) return fromCache();
     const issuedAt = storedEpoch;
     let raw: string | null = null;
     try {
@@ -563,7 +581,9 @@ export function createSessionStore(store: KeyValueStore): SessionStore {
      */
     saveSession(record) {
       return enqueue(async () => {
-        const existing = await read();
+        const result = await readResult();
+        if (result.status !== 'loaded') throw new Error('session history is unreadable; refusing to overwrite it');
+        const existing = result.records;
         const without = existing.filter((entry) => entry.id !== record.id);
         const next = sortNewestFirst([...without, record]);
         await write(next);

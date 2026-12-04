@@ -1,17 +1,20 @@
 import { useLocalSearchParams } from 'expo-router';
 
-import { findGuidedActivityInKind } from '@/activities/catalog';
+import { orbSessions } from '@/activities/orb-rhythm';
+import { guidedCatalog, findGuidedActivityInKind } from '@/activities/catalog';
 import { GuidedActivityScreen } from '@/components/guided/guided-activity-screen';
+import { OrbMeditation } from '@/components/guided/orb-meditation';
 import { GuidedNotFound } from '@/components/guided/guided-not-found';
 
-/**
- * One meditation session.
- *
- * A route file with no wording of its own: the screen is the one every guided
- * activity runs on, and the timer, the stages, and the result all come from it.
- */
+export function generateStaticParams() {
+  return guidedCatalog('meditation').map(({ id }) => ({ id }));
+}
+
 export default function MeditationSessionScreen() {
   const { id } = useLocalSearchParams<{ id?: string }>();
+  const session = orbSessions.find(({ minutes }) => id === `breathing-${minutes}`);
+  if (session) return <OrbMeditation key={session.minutes} session={session} />;
+
   const activity = findGuidedActivityInKind('meditation', id);
 
   if (!activity) return <GuidedNotFound kind="meditation" />;

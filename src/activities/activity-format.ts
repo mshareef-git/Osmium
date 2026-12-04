@@ -1,3 +1,5 @@
+import { completedHolds } from '../yoga/session';
+import { getExerciseById } from '../data/exercises';
 import type { SessionRecord } from '../exercise/session-store';
 import { findGuidedActivity } from './catalog';
 import type { GuidedActivity } from './types';
@@ -71,9 +73,16 @@ export function describeSessionOutcome(record: SessionRecord): string {
   const kind = record.activityKind ?? 'exercise';
 
   if (kind === 'exercise' || record.activityKind === undefined) {
-    return `${record.reps} ${record.reps === 1 ? 'exercise' : 'exercises'} completed`;
+    if (getExerciseById(record.exerciseId)?.countUnit === 'step') {
+      return `${record.reps} ${record.reps === 1 ? 'step' : 'steps'} completed`;
+    }
+    return `${record.reps} ${record.reps === 1 ? 'rep' : 'reps'} completed`;
   }
 
+  if (record.yoga) {
+    const done = completedHolds(record.yoga);
+    return `${record.yoga.status === 'completed' ? 'Completed' : 'Ended early'} · ${done} ${done === 1 ? 'hold' : 'holds'}`;
+  }
   const activity = findGuidedActivity(record.exerciseId);
   const total = activity?.steps.length ?? 0;
   const done = stepsCompletedFor(record);

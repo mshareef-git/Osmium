@@ -1,4 +1,6 @@
 import { awaitAllSuites, report } from './harness';
+import { run as runRecordedVoice } from './recorded-voice.test';
+import { run as runMovementScore } from './movement-score.test';
 
 import { run as runActivities } from './activities.test';
 import { run as runActivityFlow } from './activity-flow.test';
@@ -21,6 +23,7 @@ import { run as runPoseUtils } from './pose-utils.test';
 import { run as runProgress } from './progress.test';
 import { run as runProgressChart } from './progress-chart.test';
 import { run as runReadinessGate } from './readiness-gate.test';
+import { run as runStandingExercises } from './standing-exercises.test';
 import { run as runRepDetector } from './rep-detector.test';
 import { run as runRepAggregation } from './rep-aggregation.test';
 import { run as runResultNavigation } from './result-navigation.test';
@@ -30,9 +33,13 @@ import { run as runSessionStoreConcurrency } from './session-store-concurrency.t
 import { run as runSettingsNavigation } from './settings-navigation.test';
 import { run as runThemePreference } from './theme-preference.test';
 import { run as runVoiceFeedback } from './voice-feedback.test';
+import { run as runSeatedYoga } from './seated-yoga.test';
+import { run as runDummyHistory } from './dummy-history.test';
 import { run as runYogaPoseRules } from './yoga-pose-rules.test';
 
 async function main(): Promise<void> {
+  runRecordedVoice();
+  runMovementScore();
   runActivities();
   runActivityFlow();
   runBreathCycle();
@@ -49,6 +56,7 @@ async function main(): Promise<void> {
   runMeditationAudio();
   runMeditationAudioRace();
   runPoseUtils();
+  runStandingExercises();
   runRepDetector();
   runRepAggregation();
   runReadinessGate();
@@ -63,6 +71,8 @@ async function main(): Promise<void> {
   runProgressChart();
   runThemePreference();
   runSettingsNavigation();
+  runSeatedYoga();
+  runDummyHistory();
   runYogaPoseRules();
 
   // The persistence suites are asynchronous, so every suite has to finish before

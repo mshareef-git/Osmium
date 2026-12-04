@@ -1,4 +1,7 @@
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { MovementScoreCard } from '@/components/session/movement-score-card';
+import { averageScore } from '@/exercise/movement-score';
+import { Camera } from 'expo-camera';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, Linking, PermissionsAndroid, Platform, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 
@@ -17,7 +20,7 @@ import { Radius, Spacing, Type } from '@/constants/theme';
 import { getExerciseById } from '@/data/exercises';
 import { completedFeedback, movementWording, pausedFeedback, setupFeedback, type FeedbackCue } from '@/exercise/feedback';
 import { buildSessionMetrics, formatConsistencyLabel, formatDurationLabel, formatPaceLabel, formatRangeLabel } from '@/exercise/metrics';
-import { getExerciseConfig } from '@/exercise/pose-configs';
+import { getExerciseSessionConfig } from '@/exercise/pose-configs';
 import { createSessionId, createSessionRecord } from '@/exercise/session-store';
 import { sessionSaveStatusTracker } from '@/exercise/session-save-status';
 import { sessionPhaseLabel, type SessionPhase } from '@/exercise/session-phase';
@@ -28,7 +31,8 @@ import {
   stopSessionOnPoseTrackerFailure,
   type PoseTrackerFailure,
 } from '@/exercise/pose-tracker-recovery';
-import { createExpoSpeechSink, VoiceFeedbackController } from '@/exercise/voice-feedback';
+import { RecordedExerciseVoice } from '@/exercise/recorded-voice';
+import { createExerciseClipSink } from '@/exercise/recorded-voice-audio';
 import { useTheme } from '@/hooks/use-theme';
 
 type HudState = {
@@ -60,6 +64,7 @@ function SessionScreen({ onRetry }: { onRetry: () => void }) {
   });
 
   // 3 Sets x 10 Reps Tracking State
+  const [repScores, setRepScores] = useState<(number | null)[]>([]);
   const [currentSet, setCurrentSet] = useState(1);
   const [repsInSet, setRepsInSet] = useState(0);
   const [showRepPopup, setShowRepPopup] = useState(false);
@@ -91,7 +96,9 @@ function SessionScreen({ onRetry }: { onRetry: () => void }) {
     setPhase(next);
   }, []);
 
-  const config = getExerciseConfig(id);
+  const config = getExerciseSessionConfig(id);
+  const holdSeconds = (config?.thresholds.minExtendedHoldMs ?? 0) / 1000;
+  const countLabel = exercise?.countUnit === 'step' ? 'Steps' : 'Reps';
 
   /**
    * The whole per-frame exercise pipeline lives in SessionEngine (pure, and unit
@@ -108,7 +115,7 @@ function SessionScreen({ onRetry }: { onRetry: () => void }) {
    * what gives "constructed exactly once" without touching a ref during render.
    */
   const [engine] = useState<SessionEngine | null>(() =>
-    config === undefined ? null : new SessionEngine({ ...config, thresholds: { ...config.thresholds, minExtendedHoldMs: 3000 } }),
+    config === undefined ? null : new SessionEngine(config),
   );
   const [failureGate] = useState(() => new PoseTrackerFailureGate());
 
@@ -129,32 +136,30 @@ function SessionScreen({ onRetry }: { onRetry: () => void }) {
    * never speak into a screen that has already navigated away: after unmount the
    * ref is null and the controller it pointed at is disposed.
    */
-  const voiceRef = useRef<VoiceFeedbackController | null>(null);
+  const voiceRef = useRef<RecordedExerciseVoice | null>(null);
   const [voiceEnabled, setVoiceEnabled] = useState(true);
 
   useEffect(() => {
-    const voice = new VoiceFeedbackController(createExpoSpeechSink());
+    const voice = new RecordedExerciseVoice(createExerciseClipSink(), exercise?.id ?? '', holdSeconds);
     voiceRef.current = voice;
-    // Spoken once on open, while the user is still beside the phone and can act
-    // on it. This is the only place the setup copy is spoken.
     voice.announceSetup();
+    return () => { voice.dispose(); voiceRef.current = null; };
+  }, [exercise?.id, holdSeconds]);
+
+  useFocusEffect(useCallback(() => {
+    voiceRef.current?.setActive(AppState.currentState === 'active');
+    const subscription = AppState.addEventListener('change', state => {
+      voiceRef.current?.setActive(state === 'active');
+    });
     return () => {
-      voiceRef.current?.dispose();
-      voiceRef.current = null;
+      subscription.remove();
+      voiceRef.current?.setActive(false);
     };
-  }, []);
+  }, []));
 
   const toggleVoice = () => {
-    if (voiceEnabled) {
-      voiceRef.current?.dispose();
-      voiceRef.current = null;
-      setVoiceEnabled(false);
-      return;
-    }
-    const voice = new VoiceFeedbackController(createExpoSpeechSink());
-    voiceRef.current = voice;
-    voice.announceSetup();
-    setVoiceEnabled(true);
+    voiceRef.current?.setMuted(voiceEnabled);
+    setVoiceEnabled(!voiceEnabled);
   };
 
   /**
@@ -185,6 +190,15 @@ function SessionScreen({ onRetry }: { onRetry: () => void }) {
         return;
       }
       setHasCameraPermission(false);
+      return;
+    }
+    if (Platform.OS === 'ios') {
+      try {
+        const permission = await Camera.requestCameraPermissionsAsync();
+        setHasCameraPermission(permission.granted);
+      } catch {
+        setHasCameraPermission(false);
+      }
       return;
     }
     if (Platform.OS !== 'android') {
@@ -275,25 +289,26 @@ function SessionScreen({ onRetry }: { onRetry: () => void }) {
       const result = engine.handlePoseFrame(event);
       setSeconds(result.elapsedSeconds);
       updateHud(result);
-      // Speech is handed the engine's own decision rather than the rendered HUD
-      // value, and the controller decides whether that decision is worth saying.
-      voiceRef.current?.onFrame(result);
-
+      let heldSeconds = 0;
       // Hold countdown tracking (3-second hold then prompt release)
-      if (result.feedback.kind === 'hold') {
+      if (holdSeconds > 0 && result.feedback.kind === 'hold') {
         if (holdStartTimeRef.current === null) {
           holdStartTimeRef.current = event.nativeEvent.timestampMs;
         }
         const elapsed = Math.max(0, (event.nativeEvent.timestampMs - holdStartTimeRef.current) / 1000);
+        heldSeconds = elapsed;
         setHoldDuration(elapsed);
       } else if (result.feedback.kind !== 'return') {
         holdStartTimeRef.current = null;
         setHoldDuration(0);
       }
 
+      voiceRef.current?.onFrame(result, heldSeconds);
+
       // Trigger massive green rep popup and structured sets/reps
       if (result.reps > lastRepsRef.current || result.repCompletedThisFrame) {
         lastRepsRef.current = result.reps;
+        setRepScores(engine.repScores);
         holdStartTimeRef.current = null;
         setHoldDuration(0);
         triggerRepCelebration();
@@ -302,14 +317,19 @@ function SessionScreen({ onRetry }: { onRetry: () => void }) {
         setCurrentSet(completedSet ? Math.min(3, completedReps / 10) : Math.min(3, Math.floor(completedReps / 10) + 1));
         setRepsInSet(completedSet ? 10 : completedReps % 10);
         if (completedSet) {
-          if (completedReps >= 30) setIsWorkoutComplete(true);
-          else setIsSetResting(true);
+          if (completedReps >= 30) {
+            setIsWorkoutComplete(true);
+            voiceRef.current?.announceCompletion();
+          } else {
+            setIsSetResting(true);
+            voiceRef.current?.announcePause();
+          }
           updateHud(engine.pause());
           goToPhase('paused');
         }
       }
     },
-    [engine, updateHud, triggerRepCelebration, goToPhase],
+    [engine, holdSeconds, updateHud, triggerRepCelebration, goToPhase],
   );
 
   const handleTrackerError = useCallback(
@@ -320,6 +340,7 @@ function SessionScreen({ onRetry }: { onRetry: () => void }) {
 
       // end() is terminal and freezes active time/reps immediately. The error
       // phase also drops any queued native frames before they reach the engine.
+      voiceRef.current?.setActive(false);
       setTrackingFailure(failure);
       setSeconds(engine?.elapsedSeconds ?? 0);
       goToPhase('tracking-error');
@@ -349,6 +370,7 @@ function SessionScreen({ onRetry }: { onRetry: () => void }) {
     // the new session is not swallowed by a cooldown.
     voiceRef.current?.reset();
     setSeconds(0);
+    setRepScores([]);
     holdStartTimeRef.current = null;
     setHoldDuration(0);
     setHud({ reps: 0, feedback: setupFeedback() });
@@ -408,9 +430,8 @@ function SessionScreen({ onRetry }: { onRetry: () => void }) {
     failureGate.deactivate();
     engine?.end();
     goToPhase('completed');
-    // Announced before navigating. The controller is terminal from here, so this
-    // is the last thing ever spoken for this session.
-    voiceRef.current?.announceCompletion(metrics.reps);
+    // Result owns the finish clip so navigation cannot cut it off.
+    voiceRef.current?.stop();
 
     // Record the finished session so it can be seen again from the home screen.
     // This is the only save site and it remains below the terminal guard, so an
@@ -423,6 +444,7 @@ function SessionScreen({ onRetry }: { onRetry: () => void }) {
       exerciseName: exercise.name,
       completedAt: new Date().toISOString(),
       metrics,
+      movementScores: { version: 1, reps: engine?.repScores ?? [] },
     });
 
     // The tracker absorbs write failures and exposes the eventual outcome to the
@@ -434,6 +456,7 @@ function SessionScreen({ onRetry }: { onRetry: () => void }) {
       params: {
         id: exercise.id,
         recordId,
+        completionVoice: voiceEnabled && metrics.reps < 30 ? 'on' : 'off',
         reps: String(metrics.reps),
         duration: formatDurationLabel(metrics.durationSeconds),
         pace: formatPaceLabel(metrics.paceRpm),
@@ -454,12 +477,14 @@ function SessionScreen({ onRetry }: { onRetry: () => void }) {
         ? pausedFeedback().text
         : phase === 'tracking-error'
           ? 'Pose tracking stopped.'
+          : hud.feedback.kind === 'setup' && exercise?.cameraHint
+            ? exercise.cameraHint
           : hud.feedback.kind === 'hold'
-            ? holdDuration >= 3 ? movementWording(config?.id).return : `Hold this position for ${Math.max(1, Math.ceil(3 - holdDuration))} seconds`
+            ? holdDuration >= holdSeconds ? movementWording(config?.id).return : `Hold this position for ${Math.max(1, Math.ceil(holdSeconds - holdDuration))} seconds`
             : hud.feedback.kind === 'short-hold'
               ? hud.feedback.text
               : hud.feedback.kind === 'positioning'
-              ? id === 'sit-to-stand' ? 'Sit where your knees and ankles are visible' : id === 'seated-arm-raise' ? 'Sit with your arms down and shoulders visible' : 'Sit with your leg and foot visible'
+              ? exercise?.cameraHint ?? (id === 'sit-to-stand' ? 'Sit where your knees and ankles are visible' : id === 'seated-arm-raise' ? 'Sit with your arms down and shoulders visible' : 'Sit with your leg and foot visible')
               : hud.feedback.kind === 'ready' && phase === 'running'
                 ? movementWording(config?.id).extend
                 : hud.feedback.text;
@@ -468,12 +493,15 @@ function SessionScreen({ onRetry }: { onRetry: () => void }) {
     if (phase === 'paused') return 'PAUSED';
     if (phase === 'completed') return 'COMPLETE';
     if (phase === 'ready') return 'READY';
+    if (holdSeconds === 0 && ['extend', 'hold', 'return'].includes(hud.feedback.kind)) {
+      return hud.feedback.kind === 'hold' ? movementWording(config?.id).return : hud.feedback.text;
+    }
     switch (hud.feedback.kind) {
       case 'extend':
         return 'EXTEND';
       case 'hold': {
-        const remaining = Math.max(1, Math.ceil(3 - holdDuration));
-        return holdDuration >= 3 ? 'RELEASE' : `HOLD (${remaining})`;
+        const remaining = Math.max(1, Math.ceil(holdSeconds - holdDuration));
+        return holdDuration >= holdSeconds ? 'RELEASE' : `HOLD (${remaining})`;
       }
       case 'return':
         return 'RELEASE';
@@ -488,7 +516,7 @@ function SessionScreen({ onRetry }: { onRetry: () => void }) {
       case 'position':
         return 'STEP INTO FRAME';
       case 'ready':
-        return 'MOVE SLOWLY';
+        return id === 'supported-squat' ? 'READY TO SQUAT' : 'MOVE SLOWLY';
       default:
         return 'STEADY PACE';
     }
@@ -499,7 +527,8 @@ function SessionScreen({ onRetry }: { onRetry: () => void }) {
       if (phaseRef.current === 'running' || phaseRef.current === 'paused') end();
       else if (phaseRef.current === 'completed') leaveSession();
       else if (phaseRef.current === 'tracking-error') exitFailedSession();
-      else router.back();
+      else if (router.canGoBack()) router.back();
+      else router.replace('/exercise');
     }}>
       <Text
         accessibilityLabel={`${exercise.name}, ${chipLabel}`}
@@ -507,10 +536,10 @@ function SessionScreen({ onRetry }: { onRetry: () => void }) {
         {exercise.name}
       </Text>
 
-      {/* Massive Green +1 REP! Popup (Visible from across the room) */}
+      {/* Massive Green +1 {countLabel === 'Steps' ? 'STEP' : 'REP'}! Popup (Visible from across the room) */}
       {showRepPopup && (
         <View style={[styles.repPopup, { backgroundColor: theme.glass, borderColor: theme.glassBorder, shadowColor: theme.success }]}>
-          <Text style={[styles.repPopupText, { color: theme.success }]}>+1 REP!</Text>
+          <Text style={[styles.repPopupText, { color: theme.success }]}>+1 {countLabel === 'Steps' ? 'STEP' : 'REP'}!</Text>
         </View>
       )}
 
@@ -523,12 +552,15 @@ function SessionScreen({ onRetry }: { onRetry: () => void }) {
       */}
       <View style={desktop ? styles.desktopStage : undefined}>
       {desktop && (
+        <View style={styles.desktopRightColumn}>
         <Card variant="surface" padding="medium" style={styles.sidePanel}>
           <SessionTimer seconds={seconds} phase={phase} suggestedSeconds={exercise.durationSeconds} />
           <Text style={[styles.metricLabel, { color: theme.textSecondary }]}>Set {currentSet} of 3</Text>
           <Text style={[styles.metricValue, { color: theme.heading }]}>{repsInSet} / 10</Text>
-          <Text style={[styles.metricLabel, { color: theme.textSecondary }]}>Reps</Text>
+          <Text style={[styles.metricLabel, { color: theme.textSecondary }]}>{countLabel}</Text>
         </Card>
+        <MovementScoreCard scores={repScores} setNumber={currentSet} walking={exercise.countUnit === 'step'} />
+        </View>
       )}
       {hasCameraPermission ? (
         <View style={[styles.cameraFrame, desktop && styles.desktopCamera, { backgroundColor: theme.cameraSurface, borderColor: theme.glassBorder, shadowColor: theme.shadow }]}>
@@ -558,7 +590,7 @@ function SessionScreen({ onRetry }: { onRetry: () => void }) {
         <View style={styles.desktopRightColumn}>
         <Card variant="surface" padding="medium" style={styles.sidePanel}>
           <Text style={[styles.metricLabel, { color: theme.textSecondary }]}>Guidance</Text>
-          <Text accessibilityLiveRegion="polite" style={[styles.desktopCue, { color: phase === 'running' && hud.feedback.kind === 'hold' && holdDuration < 3 ? theme.danger : phase === 'running' && (hud.feedback.kind === 'return' || hud.feedback.kind === 'good' || (hud.feedback.kind === 'hold' && holdDuration >= 3)) ? theme.success : theme.heading }]}>{phase === 'tracking-error' ? 'Camera stopped' : phase === 'ready' ? 'Get ready' : actionGuide}</Text>
+          <Text accessibilityLiveRegion="polite" style={[styles.desktopCue, { color: phase === 'running' && hud.feedback.kind === 'hold' && holdDuration < holdSeconds ? theme.danger : phase === 'running' && (hud.feedback.kind === 'return' || hud.feedback.kind === 'good' || (hud.feedback.kind === 'hold' && holdDuration >= holdSeconds)) ? theme.success : theme.heading }]}>{phase === 'tracking-error' ? 'Camera stopped' : phase === 'ready' ? 'Get ready' : actionGuide}</Text>
           <Text style={[styles.instructionStep, { color: theme.textSecondary }]}>{instructionText}</Text>
         </Card>
         <View style={styles.desktopActions}>
@@ -572,6 +604,8 @@ function SessionScreen({ onRetry }: { onRetry: () => void }) {
         </View>
       )}
       </View>
+
+      {!desktop && <MovementScoreCard scores={repScores} setNumber={currentSet} walking={exercise.countUnit === 'step'} />}
 
       {!desktop && <View style={styles.sessionTools}>
         <Button
@@ -613,6 +647,9 @@ function SessionScreen({ onRetry }: { onRetry: () => void }) {
         </View>
       ) : null}
 
+      {!desktop && phase === 'ready' && id === 'supported-squat' && (
+        <Text style={[styles.instructionStep, { color: theme.textSecondary }]}>{exercise.cameraHint}</Text>
+      )}
       {phase === 'ready' && hasCameraPermission && !cameraStarted ? (
         <Text style={[styles.cameraStatus, { color: theme.textSecondary }]}>Preparing camera…</Text>
       ) : null}
@@ -621,6 +658,7 @@ function SessionScreen({ onRetry }: { onRetry: () => void }) {
       {isSetResting && (
         <Card variant="surface" padding="medium" style={styles.restCard}>
           <Text style={[styles.restTitle, { color: theme.heading }]}>Set {currentSet} complete</Text>
+          <Text style={[Type.heading, { color: theme.accentStrong }]}>Average score · {averageScore(repScores.slice((currentSet - 1) * 10, currentSet * 10)) ?? '—'} / 100</Text>
           <Text style={[styles.restSubtitle, { color: theme.textSecondary }]}>
             Take a moment to rest and catch your breath.
           </Text>
@@ -637,8 +675,9 @@ function SessionScreen({ onRetry }: { onRetry: () => void }) {
       {isWorkoutComplete && (
         <Card variant="surface" padding="medium" style={styles.restCard}>
           <Text style={[styles.restTitle, { color: theme.heading }]}>All sets complete</Text>
+          <MovementScoreCard scores={repScores} summary walking={exercise.countUnit === 'step'} />
           <Text style={[styles.restSubtitle, { color: theme.textSecondary }]}>
-            Fantastic job! You completed all 30 reps today.
+            Fantastic job! You completed all 30 {countLabel.toLowerCase()} today.
           </Text>
           <Button
             variant="primary"
@@ -679,7 +718,7 @@ function SessionScreen({ onRetry }: { onRetry: () => void }) {
               {
                 backgroundColor:
                   hud.feedback.kind === 'hold'
-                    ? holdDuration >= 3
+                    ? holdDuration >= holdSeconds
                       ? theme.success
                       : theme.danger
                     : hud.feedback.kind === 'return' || hud.feedback.kind === 'good'
@@ -697,7 +736,7 @@ function SessionScreen({ onRetry }: { onRetry: () => void }) {
             </View>
             <View style={[styles.setDivider, { backgroundColor: theme.border }]} />
             <View style={styles.setCol}>
-              <Text style={[styles.metricLabel, { color: theme.textSecondary }]}>Reps</Text>
+              <Text style={[styles.metricLabel, { color: theme.textSecondary }]}>{countLabel}</Text>
               <Text style={[styles.metricValue, { color: theme.heading }]}>{repsInSet} / 10</Text>
             </View>
           </Card>
@@ -706,8 +745,7 @@ function SessionScreen({ onRetry }: { onRetry: () => void }) {
         </View>
       )}
 
-      {/* Retained for test assertions, hidden visually for elderly simplicity */}
-      <View style={{ display: 'none' }}>
+      {phase === 'ready' && (
         <Card variant="surface" padding="medium" style={styles.instructions}>
           <Text style={[styles.instructionsTitle, { color: theme.heading }]}>Instructions</Text>
           {exercise.instructions.map((instruction, index) => (
@@ -716,8 +754,9 @@ function SessionScreen({ onRetry }: { onRetry: () => void }) {
               <Text style={[styles.instructionStep, { color: theme.text }]}>{instruction}</Text>
             </View>
           ))}
+          <Text style={{ color: theme.text }}>{exercise.safetyNote}</Text>
         </Card>
-      </View>
+      )}
 
       {/*
         A completed session is terminal: the frozen metrics were already handed

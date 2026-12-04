@@ -8,6 +8,7 @@ export type Side = 'left' | 'right';
  * E.g. for the left knee: hip / knee (vertex) / ankle.
  */
 export type AngleTriplet = {
+  relativeToVertical?: boolean;
   hip: PoseLandmarkName;
   knee: PoseLandmarkName;
   ankle: PoseLandmarkName;
@@ -133,6 +134,7 @@ export type RepFrame = {
 
 /** What a rep detector returns for a single processed frame. */
 export type RepOutcome = {
+  movementScore?: number | null;
   repCompleted: boolean;
   /** The person started returning before the configured hold finished. */
   shortHold?: boolean;

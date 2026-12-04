@@ -125,7 +125,6 @@ function RootNavigator() {
         <Stack.Screen name="exercise/index" options={{ headerShown: false }} />
         <Stack.Screen name="yoga" options={{ headerShown: false }} />
         <Stack.Screen name="meditation" options={{ headerShown: false }} />
-        <Stack.Screen name="wellness" options={{ headerShown: false }} />
 
         {/*
           One screen runs every guided activity for all three kinds, so there is
@@ -133,16 +132,16 @@ function RootNavigator() {
           header here is the stack's, and each screen draws its own heading inside
           it, exactly as the exercise flow does.
         */}
+        <Stack.Screen name="yoga/session" options={{ headerShown: false, gestureEnabled: false }} />
+        <Stack.Screen name="yoga/result" options={{ headerShown: false }} />
         <Stack.Screen name="yoga/[id]" options={{ headerShown: false }} />
         <Stack.Screen name="meditation/[id]" options={{ headerShown: false }} />
-        <Stack.Screen name="wellness/[id]" options={{ headerShown: false }} />
         <Stack.Screen name="activity-result" options={{ headerShown: false }} />
 
         {/*
           Settings is not a tab. It is reached from Home and its own sections,
           and each of these returns to Home when the back button is used.
         */}
-        <Stack.Screen name="settings/index" options={{ title: 'Settings' }} />
         <Stack.Screen name="settings/family" options={{ title: 'Family' }} />
         <Stack.Screen name="settings/language" options={{ title: 'Language' }} />
         <Stack.Screen name="settings/appearance" options={{ title: 'Appearance' }} />

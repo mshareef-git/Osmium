@@ -1,4 +1,5 @@
 import type { RepFrame, RepOutcome, RepPhase, RepThresholds } from './types';
+import { MovementScoreTrace } from './movement-score';
 
 /**
  * State-machine rep counter. A rep is counted only when a full cycle is
@@ -13,6 +14,7 @@ import type { RepFrame, RepOutcome, RepPhase, RepThresholds } from './types';
  * act on anything. See `armed` below for why that precondition is load-bearing.
  */
 export class RepDetector {
+  private scoreTrace: MovementScoreTrace | null = null;
   private phase: RepPhase = 'rest';
   /**
    * False until the knee has genuinely been seen bent (angle <= bentAngleDeg).
@@ -141,6 +143,7 @@ export class RepDetector {
   }
 
   reset(): void {
+    this.scoreTrace = null;
     this.phase = 'rest';
     this.armed = false;
     this.extendedHold = 0;
@@ -167,6 +170,7 @@ export class RepDetector {
    * tail of a rep.
    */
   freeze(): void {
+    this.scoreTrace = null;
     this.phase = 'rest';
     this.armed = false;
     this.extendedHold = 0;
@@ -184,7 +188,10 @@ export class RepDetector {
    * completed a rep and the resulting machine phase.
    */
   process(frame: RepFrame): RepOutcome {
-    const { angle, timestampMs } = frame;
+    const { timestampMs } = frame;
+    // The state machine runs on increasing excursion for both flexion and extension.
+    const direction = this.config.extendedAngleDeg < this.config.bentAngleDeg ? -1 : 1;
+    const angle = frame.angle * direction;
     let shortHold = false;
     if (!Number.isFinite(angle)) {
       return { repCompleted: false, repRange: null, phase: this.phase };
@@ -201,12 +208,13 @@ export class RepDetector {
       this.lastFrameAtMs !== null &&
       timestampMs - this.lastFrameAtMs > this.config.maxFrameGapMs
     ) {
-      this.resetCycle();
-      this.phase = 'rest';
+      this.freeze();
     }
     this.lastFrameAtMs = timestampMs;
 
-    const { bentAngleDeg, extendedAngleDeg, holdFrames } = this.config;
+    const { holdFrames } = this.config;
+    const bentAngleDeg = this.config.bentAngleDeg * direction;
+    const extendedAngleDeg = this.config.extendedAngleDeg * direction;
 
     // Nothing counts until the bent starting posture has actually been seen.
     // Frames above the bent band are observed but cannot move the machine, and
@@ -222,6 +230,12 @@ export class RepDetector {
 
     this.cycleMin = this.cycleMin === null ? angle : Math.min(this.cycleMin, angle);
     this.cycleMax = this.cycleMax === null ? angle : Math.max(this.cycleMax, angle);
+
+    if (this.phase === 'rest' && angle >= bentAngleDeg) {
+      this.scoreTrace = new MovementScoreTrace();
+      this.scoreTrace.start(this.cycleMin, timestampMs - 1);
+    }
+    this.scoreTrace?.add(angle, timestampMs);
 
     switch (this.phase) {
       case 'rest':
@@ -279,7 +293,7 @@ export class RepDetector {
         if (angle <= bentAngleDeg) {
           this.restHold += 1;
           if (this.restHold >= holdFrames) {
-            return this.completeRep(timestampMs);
+            return this.completeRep(timestampMs, angle);
           }
         }
         // As in `extending`, a frame strictly BETWEEN the bands is intermediate
@@ -291,7 +305,7 @@ export class RepDetector {
     return { repCompleted: false, repRange: null, phase: this.phase, shortHold };
   }
 
-  private completeRep(timestampMs: number): RepOutcome {
+  private completeRep(timestampMs: number, angle: number): RepOutcome {
     const { minRangeDeg, minRepIntervalMs } = this.config;
 
     const min = this.cycleMin ?? Number.NaN;
@@ -301,6 +315,8 @@ export class RepDetector {
     const cooldownElapsed = timestampMs - this.lastRepAtMs >= minRepIntervalMs;
     const qualifies = Number.isFinite(range) && range >= minRangeDeg && cooldownElapsed;
 
+    const direction = this.config.extendedAngleDeg < this.config.bentAngleDeg ? -1 : 1;
+    const movementScore = this.scoreTrace?.finish(angle, this.config.extendedAngleDeg * direction, minRangeDeg) ?? null;
     this.resetCycle();
     this.phase = 'rest';
 
@@ -311,10 +327,11 @@ export class RepDetector {
     this.reps += 1;
     this.repRanges.push(range);
     this.lastRepAtMs = timestampMs;
-    return { repCompleted: true, repRange: range, phase: this.phase };
+    return { repCompleted: true, repRange: range, phase: this.phase, movementScore };
   }
 
   private resetCycle(): void {
+    this.scoreTrace = null;
     this.cycleMin = null;
     this.cycleMax = null;
     this.extendedHold = 0;

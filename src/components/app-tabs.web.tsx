@@ -39,8 +39,8 @@ export default function AppTabs() {
           <TabTrigger name="progress" href="/progress" asChild>
             <TabButton>Progress</TabButton>
           </TabTrigger>
-          <TabTrigger name="family" href="/family" asChild>
-            <TabButton>Family</TabButton>
+          <TabTrigger name="settings" href="/settings" asChild>
+            <TabButton>Settings</TabButton>
           </TabTrigger>
         </CustomTabList>
       </TabList>
@@ -84,12 +84,14 @@ export function CustomTabList(props: TabListProps) {
 
   return (
     <View {...props} style={[styles.tabListContainer, isMobile && styles.tabListContainerMobile]}>
-      <ThemedView type="backgroundElement" style={[styles.innerContainer, isMobile && styles.innerContainerMobile, { backgroundColor: theme.glass, borderColor: theme.glassBorder, backdropFilter: 'blur(24px)' }]}>
+      <ThemedView type="backgroundElement" style={[webGlass, styles.innerContainer, isMobile && styles.innerContainerMobile, { backgroundColor: theme.glass, borderColor: theme.glassBorder }]}>
         {props.children}
       </ThemedView>
     </View>
   );
 }
+
+const webGlass = { backdropFilter: 'blur(24px)', backgroundColor: 'transparent' };
 
 const styles = StyleSheet.create({
   tabListContainer: {

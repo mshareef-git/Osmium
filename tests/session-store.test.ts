@@ -625,7 +625,7 @@ export function run(): void {
     check('an undatable record has no label', dayLabel('not a date', now) === null);
   });
 
-  suite('session history UI: the wording stays plain and scores nothing', () => {
+  suite('session history UI: movement scores use plain, non-clinical wording', () => {
     const nodeRequire = require as unknown as (id: string) => {
       readFileSync(path: string, encoding: 'utf8'): string;
       resolve(...segments: string[]): string;
@@ -644,10 +644,11 @@ export function run(): void {
     // scans the whole comment-stripped file, not just string literals, so a
     // clinical term cannot reappear in a formatted value either.
     const banned = [
-      'accuracy', 'score', 'health', 'healthy', 'recovery', 'performance',
+      'accuracy', 'health', 'healthy', 'recovery', 'performance',
       'diagnos', 'patient', 'therapy', 'rehab', 'quality', 'grade', 'level',
       'calorie', 'target', 'goal', 'improvement', 'symptom', 'clinical',
     ];
+    check('set averages come from persisted movement scores', code.includes('scoreSets(record.movementScores.reps)'));
     for (const word of banned) {
       check(
         `the history screen never says "${word}"`,
@@ -666,10 +667,10 @@ export function run(): void {
     // The count is phrased the same way the Result screen phrases it, so the two
     // never disagree about the same session.
     check(
-      'the count is phrased as exercises completed',
-      code.includes('exercise') && code.includes('exercises') && code.includes('completed'),
+      'the count is phrased as reps completed',
+      code.includes('rep') && code.includes('reps') && code.includes('completed'),
     );
-    check('the singular is handled', code.includes("reps === 1 ? 'exercise' : 'exercises'"));
+    check('the singular is handled', code.includes("reps === 1 ? 'rep' : 'reps'"));
 
     // A metric the engine could not measure must be hidden, not shown as a zero.
     check(
@@ -712,8 +713,7 @@ export function run(): void {
       progressHook.includes('getSessionsResult()') && progressHook.includes('retry: () => void'));
     check('Progress displays the shared load issue and supplies one record list to History',
       progressScreen.includes('<SessionHistoryLoadNotice issue={issue} onRetry={retry} />') &&
-        progressScreen.includes('loadedRecords={records}'));
-    check('Home also makes failed progress reads visible with retry',
-      homeScreen.includes('<SessionHistoryLoadNotice issue={issue} onRetry={retry} />'));
+        progressScreen.includes('loadedRecords={data.filtered}'));
+    check('Home can open without reading session history', !homeScreen.includes('useProgress(') && !homeScreen.includes('sessionStore.'));
   });
 }

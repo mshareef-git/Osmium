@@ -1,3 +1,4 @@
+import { scoreSets } from '@/exercise/movement-score';
 import { useCallback, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useFocusEffect } from 'expo-router';
@@ -35,6 +36,7 @@ export type SessionHistoryProps = {
    * stored on the device is every session, not the filtered view.
    */
   exerciseId?: string;
+  activityLabel?: 'asana';
 };
 
 /** Most recent sessions shown before the list is cut off. */
@@ -52,7 +54,7 @@ const EXPAND_STEP = 10;
  * those, and it phrases them by what they actually did.
  */
 export function describeCompletedCount(reps: number): string {
-  return `${reps} ${reps === 1 ? 'exercise' : 'exercises'} completed`;
+  return `${reps} ${reps === 1 ? 'rep' : 'reps'} completed`;
 }
 
 /**
@@ -79,6 +81,7 @@ export function SessionHistory({
   limit = DEFAULT_LIMIT,
   exerciseId,
   loadedRecords,
+  activityLabel,
 }: SessionHistoryProps) {
   const theme = useTheme();
   const externallyManaged = loadedRecords !== undefined;
@@ -147,12 +150,12 @@ export function SessionHistory({
     return (
       <Card variant="surface" gap={Spacing.two}>
         <Text style={[styles.emptyTitle, { color: theme.heading }]}>
-          {exerciseId === undefined ? 'No sessions yet' : 'No sessions for this exercise yet'}
+          {exerciseId === undefined ? 'No sessions yet' : activityLabel === 'asana' ? 'No sessions for this asana yet' : 'No sessions for this exercise yet'}
         </Text>
         <Text style={[styles.emptyBody, { color: theme.textSecondary }]}>
           {exerciseId === undefined
             ? 'Finish an exercise, a yoga routine, or a calm moment, and it will appear here.'
-            : 'Finish this exercise and it will appear here.'}
+            : activityLabel === 'asana' ? 'Your yoga sessions will appear here.' : 'Finish this exercise and it will appear here.'}
         </Text>
       </Card>
     );
@@ -265,6 +268,9 @@ function HistoryRow({
         {steadiness !== null ? (
           <Text style={[styles.detail, { color: theme.textSecondary }]}>{steadiness}</Text>
         ) : null}
+        {record.movementScores && <Text style={[styles.detail, { color: theme.accentStrong }]}>
+          {scoreSets(record.movementScores.reps).map(set => `Set ${set.set}${set.count < 10 ? ' (partial)' : ''}: ${set.average === null ? 'unscored' : `${set.average}/100`}`).join(' · ')}
+        </Text>}
       </Card>
     </Pressable>
   );

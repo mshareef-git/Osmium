@@ -15,7 +15,6 @@ function activityNavigationTitle(path: string): string | null {
   if (path === '/exercise' || path.startsWith('/exercise/')) return 'Exercise';
   if (path === '/yoga' || path.startsWith('/yoga/')) return 'Yoga';
   if (path === '/meditation' || path.startsWith('/meditation/')) return 'Meditation';
-  if (path === '/wellness' || path.startsWith('/wellness/')) return 'Wellness';
   return null;
 }
 
@@ -26,7 +25,7 @@ export function Screen({ children, contentStyle, onBack }: ScreenProps) {
   const path = usePathname();
   const router = useRouter();
   const theme = useTheme();
-  const isTab = ['/activities', '/progress', '/family'].includes(path);
+  const isTab = ['/activities', '/progress', '/settings'].includes(path);
   const navigationTitle = activityNavigationTitle(path);
   const target = useRef<View | null>(null);
   return (
@@ -41,8 +40,8 @@ export function Screen({ children, contentStyle, onBack }: ScreenProps) {
               accessibilityRole="button"
               accessibilityLabel={`Back from ${navigationTitle}`}
               hitSlop={8}
-              onPress={onBack ?? (() => router.back())}
-              style={({ pressed, hovered }) => [
+              onPress={onBack ?? (() => router.canGoBack() ? router.back() : router.replace('/'))}
+              style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [
                 styles.backButton,
                 {
                   backgroundColor: theme.secondaryButton,

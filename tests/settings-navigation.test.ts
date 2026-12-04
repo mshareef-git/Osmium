@@ -62,7 +62,7 @@ function stripComments(source: string): string {
  * suite worthless.
  */
 function readerVisibleStrings(source: string): string[] {
-  const code = stripComments(source);
+  const code = stripComments(source).replace(/^import\s.*?;$/gm, '');
   const found: string[] = [];
   for (const match of code.matchAll(/>\s*([^<>{}]+?)\s*</g)) found.push(match[1]);
   for (const match of code.matchAll(/"([^"\n]+)"/g)) found.push(match[1]);
@@ -82,7 +82,7 @@ function webTabTriggers(source: string): string[] {
 }
 
 /** The four primary destinations, in the order they must appear everywhere. */
-const PRIMARY_TABS = ['index', 'activities', 'progress', 'family'] as const;
+const PRIMARY_TABS = ['index', 'activities', 'progress', 'settings'] as const;
 
 /** The things a person can do, which must NOT each own a tab. */
 const ACTIVITY_DESTINATIONS = ['exercise', 'yoga', 'meditation', 'wellness'] as const;
@@ -97,7 +97,7 @@ const SETTINGS_SECTIONS = [
 ] as const;
 
 const SCREENS: Array<[string, string]> = [
-  ['settings/index.tsx', read('settings', 'index.tsx')],
+  ['(tabs)/settings.tsx', read('(tabs)', 'settings.tsx')],
   ['settings/language.tsx', read('settings', 'language.tsx')],
   ['settings/appearance.tsx', read('settings', 'appearance.tsx')],
   ['settings/notifications.tsx', read('settings', 'notifications.tsx')],
@@ -113,7 +113,7 @@ const SCREENS: Array<[string, string]> = [
  */
 const PASS_THROUGH_ROUTES: Array<[string, string]> = [
   ['settings/family.tsx', read('settings', 'family.tsx')],
-  ['(tabs)/family.tsx', read('(tabs)', 'family.tsx')],
+  ['family.tsx', read('family.tsx')],
 ] as const;
 
 export function run() {
@@ -128,7 +128,7 @@ export function run() {
     check('the native tab bar has exactly four items', native.length === 4, native);
     check('the web tab bar has exactly four items', web.length === 4, web);
     check(
-      'the native tab bar is Home, Activities, Progress, Family',
+      'the native tab bar is Home, Activities, Progress, Settings',
       native.join(',') === PRIMARY_TABS.join(','),
       native,
     );
@@ -216,8 +216,8 @@ export function run() {
       root.includes("barStyle={isDark ? 'light-content' : 'dark-content'}") &&
         root.includes('backgroundColor={palette.background}'));
     check('native tab icon tint uses the saved theme palette', tabs.includes('tintColor={colors.accentStrong}'));
-    check('Home score summary uses the Light-aware surface variant', /<ScoreCard[\s\S]*?variant="surface"/.test(home));
-    check('Progress score summary uses the Light-aware surface variant', /<ScoreCard[\s\S]*?variant="surface"/.test(progress));
+    check('Home responds to the active palette', home.includes('useTheme()') && home.includes('theme.background'));
+    check('Progress uses the theme-aware dashboard', progress.includes('<AnalyticsDashboard') && readComponent('progress','analytics-dashboard.tsx').includes('useTheme()'));
     check('primary links use the active semantic accent', themedText.includes('theme.accentStrong') && !themedText.includes('Colors.light.accent'));
     check('status dots use semantic accent roles rather than palette literals',
       statusChip.includes('theme.accentStrong') && statusChip.includes('theme.accentSecondary') && !/#(?:[0-9A-Fa-f]{3,8})\b/.test(statusChip));
@@ -271,30 +271,18 @@ export function run() {
     }
   });
 
-  suite('navigation: Settings is off the tab bar but still reachable', () => {
+  suite('navigation: Settings is reachable from the tab bar', () => {
     const nativeTabs = readComponent('app-tabs.tsx');
     const webTabs = readComponent('app-tabs.web.tsx');
     const home = read('(tabs)', 'index.tsx');
     const rootLayout = read('_layout.tsx');
 
-    check('the native tab bar has no Settings tab', !nativeTabs.includes('name="settings"'));
-    check('the web tab bar has no Settings tab', !webTabs.includes('name="settings"'));
-    check('the native tab bar does not label a tab Settings', !/>Settings</.test(nativeTabs));
-    check('the web tab bar does not label a tab Settings', !/>Settings</.test(webTabs));
-
-    // The /settings route itself must survive the move out of the tabs group.
-    check('the settings list still exists', exists('settings', 'index.tsx'));
-    check('the root layout registers settings/index', rootLayout.includes('name="settings/index"'));
-    check(
-      'the /settings route has exactly one owner',
-      exists('settings', 'index.tsx') && !exists('settings.tsx') && !exists('(tabs)', 'settings.tsx'),
-    );
-
-    // Reachable from Home, in more than one way, because Settings is no longer
-    // one tap away in the bar.
-    check('Home links to settings', home.includes("router.push('/settings')"));
-    check('Home has a dedicated Settings action', home.includes('accessibilityLabel="Settings"'));
-    check('Home labels the Settings action for screen readers', home.includes('accessibilityHint='));
+    check('native Settings replaces Family', nativeTabs.includes('name="settings"') && !nativeTabs.includes('name="family"'));
+    check('web Settings replaces Family', webTabs.includes('href="/settings"') && !webTabs.includes('name="family"'));
+    check('Settings belongs to the tabs', exists('(tabs)', 'settings.tsx') && !rootLayout.includes('name="settings/index"'));
+    check('Home omits the Settings shortcut', !home.includes("router.push('/settings')"));
+    check('Home omits the appearance toggle', !home.includes('setPreference'));
+    check('Settings opens Appearance', read('(tabs)', 'settings.tsx').includes("href: '/settings/appearance'"));
   });
 
   suite('navigation: every route has exactly one owner', () => {
@@ -333,11 +321,11 @@ export function run() {
     const progressCalc = fs.readFileSync(fromSrc('exercise', 'progress.ts'), 'utf8');
 
     // It must reuse the existing implementation rather than grow a second one.
-    check('the Progress tab renders the real progress view', progressTab.includes('<ProgressSection'));
+    check('the Progress tab renders the real progress view', progressTab.includes('<AnalyticsDashboard'));
     check('the Progress tab renders real session history', progressTab.includes('<SessionHistory'));
     check('the Progress tab reads the real session store', progressTab.includes('sessionStore'));
     check('the Progress tab reuses the shared progress hook', progressTab.includes('useProgress('));
-    check('the Progress tab labels the measured range comparison', progressTab.includes('label="Rep range similarity"'));
+    check('the Progress tab labels the measured range comparison', readComponent('progress','analytics-charts.tsx').includes('rep range similarity'));
 
     // No second scoring system, anywhere in the tab.
     const code = stripComments(progressTab);
@@ -352,17 +340,17 @@ export function run() {
     check('the progress score is still bounded 0-100', /PROGRESS_MIN = 0[\s\S]*PROGRESS_MAX = 100/.test(progressCalc));
 
     // Home keeps the summary card and links to the detail.
-    check('Home still shows the progress card', home.includes('label="Progress score"'));
-    check('Home links to the Progress tab', home.includes("router.navigate('/progress')"));
+    check('Home opens the activity catalog', home.includes("router.push('/activities')"));
+    check('The native tab bar opens progress', readComponent('app-tabs.tsx').includes('name="progress"'));
   });
 
   suite('navigation: the Family tab and the Family row show one screen', () => {
-    const familyTab = read('(tabs)', 'family.tsx');
+    const familyTab = read('family.tsx');
     const familySettings = read('settings', 'family.tsx');
     const familyScreen = readComponent('family', 'family-screen.tsx');
 
     // Two copies of a screen drift apart, so both routes must render the same one.
-    check('the Family tab renders the shared Family screen', familyTab.includes('<FamilyScreen'));
+    check('old Family links open Settings Family', familyTab.includes('href="/settings/family"'));
     check('the Settings Family row renders the shared Family screen', familySettings.includes('<FamilyScreen'));
     check('the shared Family screen is a component', familyScreen.includes('export function FamilyScreen'));
     check('the tab draws its own heading', !familyTab.includes('showHeader={false}'));
@@ -399,7 +387,7 @@ export function run() {
 
     // The exercise list must still lead into the unchanged session flow.
     const exerciseList = read('exercise', 'index.tsx');
-    check('the exercise list still starts a session', exerciseList.includes('router.push(`/exercise/${exercise.id}`)'));
+    check('the exercise list still starts a session', exerciseList.includes('router.push(`/exercise/session?id=${exercise.id}`)'));
 
     // Home still reaches the things it always reached.
     //
@@ -410,15 +398,14 @@ export function run() {
     // activities through Activities, which is the tab that lists all four, so the
     // check is that those three routes are all still there.
     const home = read('(tabs)', 'index.tsx');
-    check('Home links to Activities', home.includes("router.navigate('/activities')"));
-    check('Home links to Progress', home.includes("router.navigate('/progress')"));
-    check('Home links to Settings', home.includes("router.push('/settings')"));
+    check('Home links to Activities', home.includes("router.push('/activities')"));
+    check('The web tab bar opens progress', readComponent('app-tabs.web.tsx').includes('href="/progress"'));
     check('Home no longer opens a result screen with nothing behind it', !home.includes("router.push('/exercise/result')"), home);
     check('Home has no leftover design-system block', !/Primitives/.test(stripComments(home)), stripComments(home));
   });
 
   suite('settings: every section is reachable and registered', () => {
-    const settingsScreen = read('settings', 'index.tsx');
+    const settingsScreen = read('(tabs)', 'settings.tsx');
     const rootLayout = read('_layout.tsx');
 
     for (const section of SETTINGS_SECTIONS) {
@@ -438,7 +425,7 @@ export function run() {
     }
 
     // The six headings the settings screen is supposed to show, in order.
-    const headings = ['Family', 'Language', 'Appearance', 'Notifications', 'Privacy & Safety', 'About NOVEN'];
+    const headings = ['Family', 'Language', 'Appearance', 'Notifications', 'Privacy & Safety', 'About OSMIUM'];
     let cursor = -1;
     let inOrder = true;
     for (const heading of headings) {
@@ -510,12 +497,12 @@ export function run() {
     const progress = read('(tabs)', 'progress.tsx');
 
     // --- What was removed: intro copy that restated the title. ---
-    check('Settings has no introductory subtitle', !/subtitle=/.test(read('settings', 'index.tsx')));
+    check('Settings has no introductory subtitle', !/subtitle=/.test(read('(tabs)', 'settings.tsx')));
     // Language is a list of rows, so it needs no prose at all. Appearance now has
     // exactly one Text — the "Selected" marker, which is a state indicator rather
     // than a paragraph — so the check is narrowed to what it was protecting: no
     // subtitle prop, and no prose beyond the marker.
-    check('Language has no explanatory paragraph', !/subtitle=|<Text/.test(language), language);
+    check('Language explains which screens honor the choice', language.includes('Applies to Home and the exercise list'), language);
     check('Appearance has no explanatory paragraph', !/subtitle=/.test(appearance), appearance);
     check("Appearance's only text is the selection marker", (stripComments(appearance).match(/<Text/g) ?? []).length === 1, stripComments(appearance).match(/<Text/g));
     // Comments are stripped first: the file explains in a comment that this
@@ -530,8 +517,8 @@ export function run() {
 
     // --- What must remain: the honest limitations. ---
     // Language still says what the language is and that it cannot be changed.
-    check('Language still shows the real language', language.includes('value="English"'));
-    check('Language still says it cannot be changed', /not available yet/i.test(language));
+    check('Language still shows the real language', language.includes('option.value === language'));
+    check('Language offers English and Kannada', language.includes("value: 'kn'") && language.includes("value: 'en'"));
 
     // Appearance is a REAL setting now, so the check is that it works rather than
     // that it admits it does not. The rows must be marked by the stored
@@ -553,8 +540,8 @@ export function run() {
     // Privacy keeps the permission facts. This is the one screen where the prose
     // is load-bearing: the rows say which permissions exist, but not when the
     // camera is requested or what it is used for.
-    check('Privacy still explains when the camera is asked for', /only when you start an exercise session/i.test(privacy));
-    check('Privacy still says what the camera is used for', /only to watch the movement/i.test(privacy));
+    check('Privacy still explains when the camera is asked for', /when you open a camera-guided activity/i.test(privacy));
+    check('Privacy still says what the camera is used for', /tracks your movement and posture/i.test(privacy));
     check('Privacy still says history stays on the phone', /not sent anywhere/i.test(privacy));
     // Deletion is implemented, so Privacy no longer says it cannot be changed.
     check('Privacy now offers to delete the saved sessions', /Delete all saved sessions/.test(privacy), privacy);
@@ -575,7 +562,6 @@ export function run() {
     // real settings that do what they say, and leaving them here would have
     // asserted a limitation the app no longer has.
     for (const [name, source] of [
-      ['language', language],
       ['notifications', notifications],
       ['family', family],
     ] as const) {
@@ -586,20 +572,20 @@ export function run() {
 
     // --- Titles are untouched, which is the whole premise of the cleanup. ---
     const titles: Array<[string, string, string]> = [
-      ['settings/index.tsx', read('settings', 'index.tsx'), 'Settings'],
+      ['(tabs)/settings.tsx', read('(tabs)', 'settings.tsx'), 'Settings'],
       ['language.tsx', language, 'Language'],
       ['appearance.tsx', appearance, 'Appearance'],
       ['notifications.tsx', notifications, 'Notifications'],
       ['privacy.tsx', privacy, 'Privacy & Safety'],
-      ['about.tsx', about, 'About NOVEN'],
+      ['about.tsx', about, 'About OSMIUM'],
       ['family-screen.tsx', family, 'Family'],
     ];
     for (const [name, source, title] of titles) {
       check(`${name} keeps its title`, source.includes(`title="${title}"`), source);
     }
     check('the settings list still names all six sections', (() => {
-      const list = read('settings', 'index.tsx');
-      return ['Family', 'Language', 'Appearance', 'Notifications', 'Privacy & Safety', 'About NOVEN'].every((t) =>
+      const list = read('(tabs)', 'settings.tsx');
+      return ['Family', 'Language', 'Appearance', 'Notifications', 'Privacy & Safety', 'About OSMIUM'].every((t) =>
         list.includes(`title: '${t}'`),
       );
     })());
@@ -612,7 +598,7 @@ export function run() {
 
     // No screen was reduced to nothing: each still has wording a reader sees.
     for (const [name, source] of [
-      ['settings/index.tsx', read('settings', 'index.tsx')],
+      ['(tabs)/settings.tsx', read('(tabs)', 'settings.tsx')],
       ['language.tsx', language],
       ['appearance.tsx', appearance],
       ['notifications.tsx', notifications],
@@ -659,7 +645,6 @@ export function run() {
      * do — and Appearance and Privacy are checked below for doing theirs.
      */
     for (const [name, source] of [
-      ['language', language],
       ['notifications', notifications],
       ['about', about],
     ] as const) {
@@ -670,8 +655,8 @@ export function run() {
     check('Privacy keeps its real deletion, not a fake one', /sessionStore[\s\S]*clearSessions/.test(stripComments(privacy)), stripComments(privacy));
 
     // Language reports the one real answer.
-    check('Language states the current language', language.includes('value="English"'));
-    check('Language is honest that switching is not available', /not available yet/i.test(language));
+    check('Language states the current language', language.includes('option.value === language'));
+    check('Language buttons apply the selected value', language.includes('setLanguage(option.value)'));
 
     // Notifications: the app has no notification support at all, and says so.
     check('Notifications admits there is no reminder support', /does not send reminders/i.test(notifications));
@@ -739,8 +724,8 @@ export function run() {
     const familyWords = readerVisibleStrings(readComponent('family', 'family-screen.tsx'));
     check('the extractor finds the add action', familyWords.some((s) => s.includes('Add family member')));
     check('the extractor finds the empty state', familyWords.some((s) => s.includes('No family members yet')));
-    const settingsWords = readerVisibleStrings(read('settings', 'index.tsx'));
-    for (const heading of ['Family', 'Language', 'Appearance', 'Notifications', 'Privacy & Safety', 'About NOVEN']) {
+    const settingsWords = readerVisibleStrings(read('(tabs)', 'settings.tsx'));
+    for (const heading of ['Family', 'Language', 'Appearance', 'Notifications', 'Privacy & Safety', 'About OSMIUM']) {
       check(`the extractor finds the ${heading} heading`, settingsWords.some((s) => s.trim() === heading));
     }
   });
