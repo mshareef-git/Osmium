@@ -271,7 +271,7 @@ export function run() {
     }
   });
 
-  suite('navigation: Settings is reachable from Home and the tab bar', () => {
+  suite('navigation: Settings is reachable from the tab bar', () => {
     const nativeTabs = readComponent('app-tabs.tsx');
     const webTabs = readComponent('app-tabs.web.tsx');
     const home = read('(tabs)', 'index.tsx');
@@ -280,9 +280,9 @@ export function run() {
     check('native Settings replaces Family', nativeTabs.includes('name="settings"') && !nativeTabs.includes('name="family"'));
     check('web Settings replaces Family', webTabs.includes('href="/settings"') && !webTabs.includes('name="family"'));
     check('Settings belongs to the tabs', exists('(tabs)', 'settings.tsx') && !rootLayout.includes('name="settings/index"'));
-    check('Home links to settings', home.includes("router.push('/settings')"));
-    check('Home has a dedicated Settings action', home.includes('accessibilityLabel={t(\'settings\')}'));
-    check('Home labels the Settings action for screen readers', home.includes('accessibilityHint='));
+    check('Home omits the Settings shortcut', !home.includes("router.push('/settings')"));
+    check('Home omits the appearance toggle', !home.includes('setPreference'));
+    check('Settings opens Appearance', read('(tabs)', 'settings.tsx').includes("href: '/settings/appearance'"));
   });
 
   suite('navigation: every route has exactly one owner', () => {
@@ -400,7 +400,6 @@ export function run() {
     const home = read('(tabs)', 'index.tsx');
     check('Home links to Activities', home.includes("router.push('/activities')"));
     check('The web tab bar opens progress', readComponent('app-tabs.web.tsx').includes('href="/progress"'));
-    check('Home links to Settings', home.includes("router.push('/settings')"));
     check('Home no longer opens a result screen with nothing behind it', !home.includes("router.push('/exercise/result')"), home);
     check('Home has no leftover design-system block', !/Primitives/.test(stripComments(home)), stripComments(home));
   });
