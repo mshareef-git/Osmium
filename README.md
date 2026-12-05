@@ -1,19 +1,52 @@
-<img width="1920" height="1080" alt="image" src="https://github.com/user-attachments/assets/a65c3f79-de31-4ba2-b7bd-6fcb8be274f1" />
+# OSMIUM
 
+**Osmium** is an accessible daily wellness and movement app designed primarily for **elderly users**. Built with React Native and Expo, it features a warm, high-contrast interface with clear visual feedback, progress tracking, and family connectivity.
 
-<img width="1353" height="764" alt="image" src="https://github.com/user-attachments/assets/b12d7516-91dc-4709-90bb-f57f9678c8ca" />
+![OSMIUM Home Screen](assets/images/screenshots/home.png)
 
+## Core Features
 
+### Exercise (Live Camera Detection)
+Real-time camera-based pose detection and posture guidance for safe, seated and standing movements (*Seated Knee Extension*, *Seated Arm Raise*, *Sit-to-Stand*).
 
+![Today's Exercises](assets/images/screenshots/exercise.png)
 
+### Yoga
+Gentle, structured routines tailored for mobility, balance, and flexibility (*Seated Morning Stretch*, *Neck and Shoulders*, *Chair Yoga Flow*, *Standing Pose Holds*).
 
-## Run locally
+![Yoga Routines](assets/images/screenshots/yoga.png)
 
-Install the locked dependencies with `npm ci`. Run `npm run web` for the browser app.
-Open the URL printed by Expo. Camera tracking requires localhost or HTTPS.
+### Meditation
+Short, elder-friendly guided breathing and sound-awareness sessions (*2-Minute Gentle Breathing*, *5-Minute Peaceful Mind*, *3-Minute Open-Eyes Sound Awareness*, *One Minute of Calm*) with calming nature audio and natural female voice guidance.
 
-For Android camera tracking with the bundled model, connect an Android device and
-run `npm run android` with the Android SDK and JDK installed. Browser and WebView
-tracking need network access on first use to load MediaPipe.
+![Meditation Sessions](assets/images/screenshots/meditation.png)
 
-Run `npm run lint`, `npx tsc --noEmit`, and `npm test` to verify a checkout.
+## Getting Started
+
+Install the locked dependencies first:
+
+```bash
+npm ci
+```
+
+### Run on Web
+```bash
+npm run web
+```
+Open the URL printed by Expo. Camera tracking requires `localhost` or `HTTPS`, and browser/WebView tracking needs network access on first use to load MediaPipe.
+
+### Run on Mobile (Expo Go)
+```bash
+npx expo start --go --tunnel
+```
+
+### Run on Android (Local Build)
+For Android camera tracking with the bundled model, connect an Android device with the Android SDK and JDK (Java 17) installed:
+```bash
+npm run android
+```
+
+### Verify Checkout
+```bash
+npm run lint && npx tsc --noEmit && npm test
+```
